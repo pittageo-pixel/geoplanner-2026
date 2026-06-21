@@ -1,11 +1,18 @@
 import streamlit as st
 import firebase_admin
 from firebase_admin import credentials, firestore
+import json
 from datetime import datetime, timedelta
 
+# Inicialização do Firebase usando Secrets do Streamlit Cloud
 if not firebase_admin._apps:
-    cred = credentials.Certificate("credenciais.json")
+    # Lê a string JSON das Secrets
+    firebase_json = st.secrets["FIREBASE_JSON"]
+    cred_dict = json.loads(firebase_json)
+
+    cred = credentials.Certificate(cred_dict)
     firebase_admin.initialize_app(cred)
+
 db = firestore.client()
 
 st.set_page_config(layout="wide")
@@ -30,13 +37,20 @@ for m in db.collection("municipios").stream():
 if dados:
     mun_p = st.selectbox("Município", list(dados.keys()))
     esc_p = st.selectbox("Escola", list(dados[mun_p].keys()))
+
+    turmas_list = dados[mun_p][esc_p]
+
+    # Filtro para ignorar turmas que não tenham 'nome' definido
     turma_opcoes = {
         f"{t.get('nome', 'Sem nome')} - {t.get('disciplina', 'Sem disc.')}": t
-        for t in dados[mun_p][esc_p]
+        for t in turmas_list
+        if t.get("nome")
     }
+
     sel = st.selectbox("Selecione a Turma", list(turma_opcoes.keys()))
     turma_sel = turma_opcoes[sel]
 
+    # Normaliza lista de dias
     lista_dias = turma_sel.get("dia", [])
     lista_dias = lista_dias if isinstance(lista_dias, list) else [lista_dias]
 
@@ -45,11 +59,11 @@ if dados:
         f"### Planejando: {turma_sel.get('nome')} | Disciplina: {disciplina_atual}"
     )
 
-    # Lógica de identificação de turmas irmãs (mesma disciplina no mesmo município/escola)
+    # Identifica turmas irmãs e limpa a lista de nomes vazios
     grupo_irmas = [
         t.get("nome")
-        for t in dados[mun_p][esc_p]
-        if t.get("disciplina") == disciplina_atual
+        for t in turmas_list
+        if t.get("disciplina") == disciplina_atual and t.get("nome")
     ]
 
     dias_map = {
@@ -71,9 +85,7 @@ if dados:
                 doc_ref.to_dict().get("conteudo", "") if doc_ref.exists else ""
             )
 
-            with st.expander(
-                f"Aula - {data.strftime('%d/%m/%Y')} {'(Preenchido)' if conteudo_salvo else ''}"
-            ):
+            with st.expander(f"Aula - {data.strftime('%d/%m/%Y')}"):
                 conteudo = st.text_area(
                     "Conteúdo BNCC:", value=conteudo_salvo, key=f"txt_{doc_id}"
                 )
@@ -88,15 +100,13 @@ if dados:
                         )
                         st.success("✅ Salvo!")
                 with col2:
-                    # Agora a replicação é dinâmica baseada na disciplina
-                    if st.button(
-                        f"🚀 Replicar para grupo: {', '.join(grupo_irmas)}",
-                        key=f"btn_r_{doc_id}",
-                    ):
-                        for t_nome in grupo_irmas:
-                            db.collection("planejamento").document(
-                                f"{t_nome}_{data.strftime('%Y-%m-%d')}"
-                            ).set({"turma": t_nome, "conteudo": conteudo})
-                        st.warning(
-                            f"✅ Conteúdo replicado para: {', '.join(grupo_irmas)}"
-                        )
+                    if grupo_irmas:
+                        if st.button(
+                            f"🚀 Replicar para: {', '.join(grupo_irmas)}",
+                            key=f"btn_r_{doc_id}",
+                        ):
+                            for t_nome in grupo_irmas:
+                                db.collection("planejamento").document(
+                                    f"{t_nome}_{data.strftime('%Y-%m-%d')}"
+                                ).set({"turma": t_nome, "conteudo": conteudo})
+                            st.warning(f"✅ Replicado para: {', '.join(grupo_irmas)}")
