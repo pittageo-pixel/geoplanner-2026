@@ -4,9 +4,9 @@ from firebase_admin import credentials, firestore
 import json
 from datetime import datetime, timedelta
 
-# Inicialização do Firebase usando Secrets do Streamlit Cloud
+# Inicialização do Firebase usando as Secrets do Streamlit Cloud
 if not firebase_admin._apps:
-    # Lê a string JSON das Secrets
+    # Lê a string JSON que você colou no campo FIREBASE_JSON do seu Secrets
     firebase_json = st.secrets["FIREBASE_JSON"]
     cred_dict = json.loads(firebase_json)
 
@@ -18,7 +18,7 @@ db = firestore.client()
 st.set_page_config(layout="wide")
 st.title("GeoPlanner 2026 - Gestão Escolar")
 
-# Carrega hierarquia
+# Carrega hierarquia do Firebase
 dados = {}
 for m in db.collection("municipios").stream():
     dados[m.id] = {}
@@ -35,12 +35,13 @@ for m in db.collection("municipios").stream():
         dados[m.id][e.id] = turmas_docs
 
 if dados:
+    # Seleção de Município e Escola
     mun_p = st.selectbox("Município", list(dados.keys()))
     esc_p = st.selectbox("Escola", list(dados[mun_p].keys()))
 
     turmas_list = dados[mun_p][esc_p]
 
-    # Filtro para ignorar turmas que não tenham 'nome' definido
+    # Filtro para garantir que apenas turmas com 'nome' apareçam
     turma_opcoes = {
         f"{t.get('nome', 'Sem nome')} - {t.get('disciplina', 'Sem disc.')}": t
         for t in turmas_list
@@ -50,7 +51,7 @@ if dados:
     sel = st.selectbox("Selecione a Turma", list(turma_opcoes.keys()))
     turma_sel = turma_opcoes[sel]
 
-    # Normaliza lista de dias
+    # Normaliza a lista de dias (aceita lista ou string única)
     lista_dias = turma_sel.get("dia", [])
     lista_dias = lista_dias if isinstance(lista_dias, list) else [lista_dias]
 
@@ -59,13 +60,14 @@ if dados:
         f"### Planejando: {turma_sel.get('nome')} | Disciplina: {disciplina_atual}"
     )
 
-    # Identifica turmas irmãs e limpa a lista de nomes vazios
+    # Identifica turmas irmãs (mesma disciplina)
     grupo_irmas = [
         t.get("nome")
         for t in turmas_list
         if t.get("disciplina") == disciplina_atual and t.get("nome")
     ]
 
+    # Mapeamento para o calendário
     dias_map = {
         "Segunda-feira": 0,
         "Terça-feira": 1,
@@ -75,6 +77,7 @@ if dados:
     }
     indices_aula = [dias_map.get(d) for d in lista_dias if d in dias_map]
 
+    # Calendário de julho
     hoje = datetime(2026, 7, 1)
     for i in range(31):
         data = hoje + timedelta(days=i)
